@@ -6,6 +6,7 @@ on:
   pull_request:
     branches: [main]
   schedule:
+    # Re-build tous les 6 jours pour garder l'IPA fraîche (certificat gratuit = 7 jours)
     - cron: '0 6 */6 * *'
   workflow_dispatch:
 
@@ -18,11 +19,6 @@ jobs:
 
       - name: Select Xcode 15
         run: sudo xcode-select -s /Applications/Xcode_15.4.app
-
-      - name: Show build environment
-        run: |
-          xcodebuild -version
-          swift --version
 
       - name: Build iOS (Simulator)
         run: |
@@ -61,6 +57,7 @@ jobs:
         with:
           name: RowPro-iOS-unsigned
           path: build/RowPro-unsigned.ipa
+          retention-days: 7
           if-no-files-found: warn
 
   build-watchos:
@@ -82,58 +79,85 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             | xcpretty || true
 
-  build-signed:
-    name: Build Signed IPA (manual)
+  # ============================================================
+  # RE-SIGNATURE AUTOMATIQUE avec compte Apple gratuit
+  # Se lance tous les 6 jours (cron) ou manuellement
+  # ============================================================
+  auto-resign:
+    name: Auto Re-sign IPA
     runs-on: macos-14
-    if: github.event_name == 'workflow_dispatch'
-    needs: [build-ios, build-watchos]
+    needs: [build-ios]
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
 
       - name: Select Xcode 15
         run: sudo xcode-select -s /Applications/Xcode_15.4.app
 
-      - name: Install certificate and provisioning profile
-        if: env.BUILD_CERTIFICATE_BASE64 != ''
+      - name: Download unsigned IPA
+        uses: actions/download-artifact@v4
+        with:
+          name: RowPro-iOS-unsigned
+          path: build/
+
+      - name: Check signing secrets
+        id: check-secrets
+        run: |
+          if [ -n "${{ secrets.APPLE_ID }}" ] && [ -n "${{ secrets.APPLE_APP_PASSWORD }}" ]; then
+            echo "has_apple_id=true" >> $GITHUB_OUTPUT
+          else
+            echo "has_apple_id=false" >> $GITHUB_OUTPUT
+          fi
+          if [ -n "${{ secrets.BUILD_CERTIFICATE_BASE64 }}" ]; then
+            echo "has_cert=true" >> $GITHUB_OUTPUT
+          else
+            echo "has_cert=false" >> $GITHUB_OUTPUT
+          fi
+
+      # --- Méthode 1 : Signing avec certificat P12 (compte payant ou gratuit exporté) ---
+      - name: Install certificate
+        if: steps.check-secrets.outputs.has_cert == 'true'
         env:
           BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
           P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
           PROVISION_PROFILE_BASE64: ${{ secrets.PROVISION_PROFILE_BASE64 }}
-          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          KEYCHAIN_PASSWORD: rowpro-ci-keychain-2024
         run: |
-          CERTIFICATE_PATH=$RUNNER_TEMP/build_certificate.p12
-          PP_PATH=$RUNNER_TEMP/build_pp.mobileprovision
-          KEYCHAIN_PATH=$RUNNER_TEMP/app-signing.keychain-db
+          CERT=$RUNNER_TEMP/cert.p12
+          PP=$RUNNER_TEMP/profile.mobileprovision
+          KC=$RUNNER_TEMP/signing.keychain-db
 
-          echo -n "$BUILD_CERTIFICATE_BASE64" | base64 --decode -o $CERTIFICATE_PATH
-          echo -n "$PROVISION_PROFILE_BASE64" | base64 --decode -o $PP_PATH
+          echo -n "$BUILD_CERTIFICATE_BASE64" | base64 --decode -o "$CERT"
+          echo -n "$PROVISION_PROFILE_BASE64" | base64 --decode -o "$PP"
 
-          security create-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
-          security set-keychain-settings -lut 21600 $KEYCHAIN_PATH
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
-
-          security import $CERTIFICATE_PATH -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k $KEYCHAIN_PATH
-          security list-keychain -d user -s $KEYCHAIN_PATH
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KC"
+          security import "$CERT" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KC"
+          security list-keychain -d user -s "$KC"
 
           mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
-          cp $PP_PATH ~/Library/MobileDevice/Provisioning\ Profiles
+          cp "$PP" ~/Library/MobileDevice/Provisioning\ Profiles/
 
-      - name: Build signed archive
+      - name: Re-sign with certificate
+        if: steps.check-secrets.outputs.has_cert == 'true'
         env:
           TEAM_ID: ${{ secrets.TEAM_ID }}
         run: |
+          # Re-build signé depuis les sources
           xcodebuild archive \
             -project RowPro.xcodeproj \
             -scheme RowPro \
             -destination 'generic/platform=iOS' \
             -configuration Release \
-            -archivePath build/RowPro.xcarchive \
+            -archivePath build/RowPro-signed.xcarchive \
             DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGN_STYLE=Manual \
             | xcpretty || true
 
-      - name: Export signed IPA
-        run: |
-          cat > build/ExportOptions.plist << 'PLIST'
+          # Export IPA
+          cat > build/ExportOptions.plist << PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
@@ -141,24 +165,47 @@ jobs:
               <key>method</key>
               <string>development</string>
               <key>teamID</key>
-              <string>${{ secrets.TEAM_ID }}</string>
+              <string>$TEAM_ID</string>
           </dict>
           </plist>
           PLIST
 
           xcodebuild -exportArchive \
-            -archivePath build/RowPro.xcarchive \
+            -archivePath build/RowPro-signed.xcarchive \
             -exportOptionsPlist build/ExportOptions.plist \
             -exportPath build/signed \
             | xcpretty || true
 
-      - name: Upload signed IPA
+      # --- Méthode 2 : Juste l'IPA non-signée prête pour AltStore ---
+      - name: Prepare IPA for AltStore
+        if: steps.check-secrets.outputs.has_cert != 'true'
+        run: |
+          echo "======================================"
+          echo " Pas de certificat configuré."
+          echo " L'IPA non-signée est disponible."
+          echo " Installe-la avec AltStore/Sideloadly."
+          echo "======================================"
+          mkdir -p build/signed
+          cp build/RowPro-unsigned.ipa build/signed/RowPro-AltStore.ipa
+
+      - name: Upload signed/ready IPA
         uses: actions/upload-artifact@v4
         with:
-          name: RowPro-iOS-signed
+          name: RowPro-ready-${{ github.run_number }}
           path: build/signed/*.ipa
+          retention-days: 7
           if-no-files-found: warn
+
+      - name: Create Release (tagged builds only)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" \
+            build/signed/*.ipa \
+            --title "RowPro ${{ github.ref_name }}" \
+            --notes "Build automatique - IPA prête pour installation"
 
       - name: Cleanup keychain
         if: always()
-        run: security delete-keychain $RUNNER_TEMP/app-signing.keychain-db || true
+        run: security delete-keychain $RUNNER_TEMP/signing.keychain-db 2>/dev/null || true
