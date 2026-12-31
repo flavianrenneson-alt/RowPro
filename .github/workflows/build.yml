@@ -79,6 +79,72 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             | xcpretty || true
 
+  build-latest:
+    name: Build iOS (Latest Xcode)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select latest Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | tail -1)"
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build iOS (Simulator)
+        run: |
+          DEST=$(xcodebuild -showdestinations -scheme RowPro -project RowPro.xcodeproj 2>/dev/null | grep "iPhone" | head -1 | sed 's/.*name:\(.*\)}.*/\1/' | xargs)
+          echo "Using destination: $DEST"
+          xcodebuild build \
+            -project RowPro.xcodeproj \
+            -scheme RowPro \
+            -destination "platform=iOS Simulator,name=${DEST:-iPhone 16 Pro}" \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcpretty || true
+
+      - name: Build watchOS (Simulator)
+        run: |
+          DEST=$(xcodebuild -showdestinations -scheme RowProWatch -project RowPro.xcodeproj 2>/dev/null | grep "Apple Watch" | head -1 | sed 's/.*name:\(.*\)}.*/\1/' | xargs)
+          echo "Using destination: $DEST"
+          xcodebuild build \
+            -project RowPro.xcodeproj \
+            -scheme RowProWatch \
+            -destination "platform=watchOS Simulator,name=${DEST:-Apple Watch Series 10 (46mm)}" \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcpretty || true
+
+      - name: Archive iOS
+        run: |
+          xcodebuild archive \
+            -project RowPro.xcodeproj \
+            -scheme RowPro \
+            -destination 'generic/platform=iOS' \
+            -configuration Release \
+            -archivePath build/RowPro.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            | xcpretty || true
+
+      - name: Export IPA
+        run: |
+          mkdir -p build/ipa
+          if [ -d "build/RowPro.xcarchive/Products/Applications/RowPro.app" ]; then
+            mkdir -p build/ipa/Payload
+            cp -r "build/RowPro.xcarchive/Products/Applications/RowPro.app" build/ipa/Payload/
+            cd build/ipa && zip -r ../RowPro-latest.ipa Payload
+          fi
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: RowPro-iOS-latest
+          path: build/RowPro-latest.ipa
+          retention-days: 7
+          if-no-files-found: warn
+
   # ============================================================
   # RE-SIGNATURE AUTOMATIQUE avec compte Apple gratuit
   # Se lance tous les 6 jours (cron) ou manuellement
