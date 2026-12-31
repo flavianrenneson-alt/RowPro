@@ -1,0 +1,164 @@
+name: Build RowPro
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 6 */6 * *'
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: Build iOS App
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode 15
+        run: sudo xcode-select -s /Applications/Xcode_15.4.app
+
+      - name: Show build environment
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Build iOS (Simulator)
+        run: |
+          xcodebuild build \
+            -project RowPro.xcodeproj \
+            -scheme RowPro \
+            -destination 'platform=iOS Simulator,name=iPhone 15' \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcpretty || true
+
+      - name: Archive iOS (unsigned IPA)
+        run: |
+          xcodebuild archive \
+            -project RowPro.xcodeproj \
+            -scheme RowPro \
+            -destination 'generic/platform=iOS' \
+            -configuration Release \
+            -archivePath build/RowPro.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            | xcpretty || true
+
+      - name: Export unsigned IPA
+        run: |
+          mkdir -p build/ipa
+          if [ -d "build/RowPro.xcarchive/Products/Applications/RowPro.app" ]; then
+            mkdir -p build/ipa/Payload
+            cp -r "build/RowPro.xcarchive/Products/Applications/RowPro.app" build/ipa/Payload/
+            cd build/ipa && zip -r ../RowPro-unsigned.ipa Payload
+          fi
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RowPro-iOS-unsigned
+          path: build/RowPro-unsigned.ipa
+          if-no-files-found: warn
+
+  build-watchos:
+    name: Build watchOS App
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode 15
+        run: sudo xcode-select -s /Applications/Xcode_15.4.app
+
+      - name: Build watchOS (Simulator)
+        run: |
+          xcodebuild build \
+            -project RowPro.xcodeproj \
+            -scheme RowProWatch \
+            -destination 'platform=watchOS Simulator,name=Apple Watch Series 9 (45mm)' \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcpretty || true
+
+  build-signed:
+    name: Build Signed IPA (manual)
+    runs-on: macos-14
+    if: github.event_name == 'workflow_dispatch'
+    needs: [build-ios, build-watchos]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode 15
+        run: sudo xcode-select -s /Applications/Xcode_15.4.app
+
+      - name: Install certificate and provisioning profile
+        if: env.BUILD_CERTIFICATE_BASE64 != ''
+        env:
+          BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+          PROVISION_PROFILE_BASE64: ${{ secrets.PROVISION_PROFILE_BASE64 }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          CERTIFICATE_PATH=$RUNNER_TEMP/build_certificate.p12
+          PP_PATH=$RUNNER_TEMP/build_pp.mobileprovision
+          KEYCHAIN_PATH=$RUNNER_TEMP/app-signing.keychain-db
+
+          echo -n "$BUILD_CERTIFICATE_BASE64" | base64 --decode -o $CERTIFICATE_PATH
+          echo -n "$PROVISION_PROFILE_BASE64" | base64 --decode -o $PP_PATH
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
+          security set-keychain-settings -lut 21600 $KEYCHAIN_PATH
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
+
+          security import $CERTIFICATE_PATH -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k $KEYCHAIN_PATH
+          security list-keychain -d user -s $KEYCHAIN_PATH
+
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          cp $PP_PATH ~/Library/MobileDevice/Provisioning\ Profiles
+
+      - name: Build signed archive
+        env:
+          TEAM_ID: ${{ secrets.TEAM_ID }}
+        run: |
+          xcodebuild archive \
+            -project RowPro.xcodeproj \
+            -scheme RowPro \
+            -destination 'generic/platform=iOS' \
+            -configuration Release \
+            -archivePath build/RowPro.xcarchive \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            | xcpretty || true
+
+      - name: Export signed IPA
+        run: |
+          cat > build/ExportOptions.plist << 'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>method</key>
+              <string>development</string>
+              <key>teamID</key>
+              <string>${{ secrets.TEAM_ID }}</string>
+          </dict>
+          </plist>
+          PLIST
+
+          xcodebuild -exportArchive \
+            -archivePath build/RowPro.xcarchive \
+            -exportOptionsPlist build/ExportOptions.plist \
+            -exportPath build/signed \
+            | xcpretty || true
+
+      - name: Upload signed IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: RowPro-iOS-signed
+          path: build/signed/*.ipa
+          if-no-files-found: warn
+
+      - name: Cleanup keychain
+        if: always()
+        run: security delete-keychain $RUNNER_TEMP/app-signing.keychain-db || true

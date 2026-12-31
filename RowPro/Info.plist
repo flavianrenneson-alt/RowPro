@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>fr</string>
+    <key>CFBundleDisplayName</key><string>RowPro</string>
+    <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+    <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+    <key>CFBundlePackageType</key><string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSRequiresIPhoneOS</key><true/>
+    <key>NSLocationWhenInUseUsageDescription</key><string>RowPro utilise votre position pour enregistrer votre parcours d'aviron.</string>
+    <key>NSLocationAlwaysAndWhenInUseUsageDescription</key><string>RowPro utilise votre position pour enregistrer votre parcours d'aviron en arrière-plan.</string>
+    <key>NSMotionUsageDescription</key><string>RowPro utilise les capteurs de mouvement pour détecter vos coups de rame.</string>
+    <key>NSHealthShareUsageDescription</key><string>RowPro lit vos données de santé pour afficher votre fréquence cardiaque et vos entraînements.</string>
+    <key>NSHealthUpdateUsageDescription</key><string>RowPro enregistre vos entraînements d'aviron dans Santé.</string>
+    <key>UILaunchStoryboardName</key><string>LaunchScreen</string>
+    <key>UIRequiredDeviceCapabilities</key><array><string>armv7</string></array>
+    <key>UISupportedInterfaceOrientations</key><array>
+        <string>UIInterfaceOrientationPortrait</string>
+    </array>
+    <key>UIBackgroundModes</key><array>
+        <string>location</string>
+    </array>
+</dict>
+</plist>
