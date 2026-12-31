@@ -1,0 +1,123 @@
+workflows:
+  rowpro-ios:
+    name: RowPro iOS Build
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+      vars:
+        BUNDLE_ID: "com.rowpro.app"
+        XCODE_PROJECT: "RowPro.xcodeproj"
+        XCODE_SCHEME: "RowPro"
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: master
+          include: true
+    scripts:
+      - name: Set Xcode version
+        script: |
+          xcode-select --print-path
+          xcodebuild -version
+
+      - name: Build iOS (Debug)
+        script: |
+          DEST=$(xcodebuild -showdestinations -scheme "$XCODE_SCHEME" -project "$XCODE_PROJECT" 2>/dev/null | grep "iPhone" | head -1 | sed 's/.*name:\(.*\)}.*/\1/' | xargs)
+          echo "Simulator: ${DEST:-iPhone 16 Pro}"
+          xcodebuild build \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -destination "platform=iOS Simulator,name=${DEST:-iPhone 16 Pro}" \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build watchOS (Debug)
+        script: |
+          DEST=$(xcodebuild -showdestinations -scheme RowProWatch -project "$XCODE_PROJECT" 2>/dev/null | grep "Apple Watch" | head -1 | sed 's/.*name:\(.*\)}.*/\1/' | xargs)
+          echo "Simulator: ${DEST:-Apple Watch Series 10 (46mm)}"
+          xcodebuild build \
+            -project "$XCODE_PROJECT" \
+            -scheme RowProWatch \
+            -destination "platform=watchOS Simulator,name=${DEST:-Apple Watch Series 10 (46mm)}" \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Archive iOS (unsigned)
+        script: |
+          xcodebuild archive \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -destination 'generic/platform=iOS' \
+            -configuration Release \
+            -archivePath build/RowPro.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO
+
+      - name: Create IPA
+        script: |
+          mkdir -p build/ipa/Payload
+          APP_PATH="build/RowPro.xcarchive/Products/Applications/RowPro.app"
+          if [ -d "$APP_PATH" ]; then
+            cp -r "$APP_PATH" build/ipa/Payload/
+            cd build/ipa && zip -r ../RowPro.ipa Payload
+            echo "IPA created: build/RowPro.ipa"
+          else
+            echo "No .app found, checking archive structure..."
+            find build/RowPro.xcarchive -name "*.app" -type d 2>/dev/null
+          fi
+
+    artifacts:
+      - build/RowPro.ipa
+      - build/RowPro.xcarchive/**/*.dSYM
+
+  rowpro-signed:
+    name: RowPro Signed Build
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+      ios_signing:
+        distribution_type: development
+        bundle_identifier: com.rowpro.app
+      vars:
+        XCODE_PROJECT: "RowPro.xcodeproj"
+        XCODE_SCHEME: "RowPro"
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: release/*
+          include: true
+        - pattern: master
+          include: false
+    when:
+      changeset:
+        includes:
+          - '**/*.swift'
+    scripts:
+      - name: Build signed archive
+        script: |
+          xcodebuild archive \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -destination 'generic/platform=iOS' \
+            -configuration Release \
+            -archivePath build/RowPro.xcarchive \
+            CODE_SIGN_STYLE=Automatic
+
+      - name: Export signed IPA
+        script: |
+          xcodebuild -exportArchive \
+            -archivePath build/RowPro.xcarchive \
+            -exportOptionsPlist /dev/stdin \
+            -exportPath build/signed <<< '<?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>development</string>
+          </dict></plist>'
+
+    artifacts:
+      - build/signed/*.ipa
+      - build/RowPro.xcarchive/**/*.dSYM
