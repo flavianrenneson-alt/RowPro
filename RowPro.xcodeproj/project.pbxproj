@@ -65,7 +65,7 @@
 			isa = PBXContainerItemProxy;
 			containerPortal = E10000000000000000000001;
 			proxyType = 1;
-			remoteGlobalIDString = D20000000000000000000001;
+			remoteGlobalIDString = T20000000000000000000001;
 			remoteInfo = RowProWatch;
 		};
 /* End PBXContainerItemProxy section */
