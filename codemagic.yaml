@@ -21,25 +21,32 @@ workflows:
           xcode-select --print-path
           xcodebuild -version
 
+      - name: Find simulators
+        script: |
+          echo "=== Available iPhone simulators ==="
+          xcrun simctl list devices available | grep -i "iphone" | head -5
+          echo "=== Available Watch simulators ==="
+          xcrun simctl list devices available | grep -i "watch" | head -5
+
       - name: Build iOS (Debug)
         script: |
-          DEST=$(xcodebuild -showdestinations -scheme "$XCODE_SCHEME" -project "$XCODE_PROJECT" 2>/dev/null | grep "iPhone" | head -1 | sed 's/.*name:\(.*\)}.*/\1/' | xargs)
-          echo "Simulator: ${DEST:-iPhone 16 Pro}"
+          SIM=$(xcrun simctl list devices available | grep -i "iphone" | head -1 | sed 's/^ *//;s/ (.*//')
+          echo "Using simulator: $SIM"
           xcodebuild build \
             -project "$XCODE_PROJECT" \
             -scheme "$XCODE_SCHEME" \
-            -destination "platform=iOS Simulator,name=${DEST:-iPhone 16 Pro}" \
+            -destination "platform=iOS Simulator,name=$SIM" \
             -configuration Debug \
             CODE_SIGNING_ALLOWED=NO
 
       - name: Build watchOS (Debug)
         script: |
-          DEST=$(xcodebuild -showdestinations -scheme RowProWatch -project "$XCODE_PROJECT" 2>/dev/null | grep "Apple Watch" | head -1 | sed 's/.*name:\(.*\)}.*/\1/' | xargs)
-          echo "Simulator: ${DEST:-Apple Watch Series 10 (46mm)}"
+          SIM=$(xcrun simctl list devices available | grep -i "watch" | head -1 | sed 's/^ *//;s/ (.*//')
+          echo "Using simulator: $SIM"
           xcodebuild build \
             -project "$XCODE_PROJECT" \
             -scheme RowProWatch \
-            -destination "platform=watchOS Simulator,name=${DEST:-Apple Watch Series 10 (46mm)}" \
+            -destination "platform=watchOS Simulator,name=$SIM" \
             -configuration Debug \
             CODE_SIGNING_ALLOWED=NO
 
