@@ -232,11 +232,18 @@ final class StrokeDetector: ObservableObject {
 }
 
 struct BiquadFilter {
-    var b0: Double = 1, b1: Double = 0, b2: Double = 0
-    var a1: Double = 0, a2: Double = 0
+    var b0: Double
+    var b1: Double
+    var b2: Double
+    var a1: Double
+    var a2: Double
 
     private var x1: Double = 0, x2: Double = 0
     private var y1: Double = 0, y2: Double = 0
+
+    init(b0: Double = 1, b1: Double = 0, b2: Double = 0, a1: Double = 0, a2: Double = 0) {
+        self.b0 = b0; self.b1 = b1; self.b2 = b2; self.a1 = a1; self.a2 = a2
+    }
 
     mutating func process(_ input: Double) -> Double {
         let output = b0 * input + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
