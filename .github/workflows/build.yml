@@ -2,9 +2,9 @@ name: Build RowPro
 
 on:
   push:
-    branches: [main]
+    branches: [master, main]
   pull_request:
-    branches: [main]
+    branches: [master, main]
   schedule:
     # Re-build tous les 6 jours pour garder l'IPA fraîche (certificat gratuit = 7 jours)
     - cron: '0 6 */6 * *'
@@ -13,12 +13,12 @@ on:
 jobs:
   build-ios:
     name: Build iOS App
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
       - name: Select Xcode 15
-        run: sudo xcode-select -s /Applications/Xcode_15.4.app
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | tail -1)"
 
       - name: Build iOS (Simulator)
         run: |
@@ -62,12 +62,12 @@ jobs:
 
   build-watchos:
     name: Build watchOS App
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
       - name: Select Xcode 15
-        run: sudo xcode-select -s /Applications/Xcode_15.4.app
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | tail -1)"
 
       - name: Build watchOS (Simulator)
         run: |
@@ -85,14 +85,14 @@ jobs:
   # ============================================================
   auto-resign:
     name: Auto Re-sign IPA
-    runs-on: macos-14
+    runs-on: macos-15
     needs: [build-ios]
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
 
       - name: Select Xcode 15
-        run: sudo xcode-select -s /Applications/Xcode_15.4.app
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | tail -1)"
 
       - name: Download unsigned IPA
         uses: actions/download-artifact@v4
