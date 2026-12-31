@@ -161,16 +161,16 @@ struct FITExporter {
 private extension Data {
     mutating func appendLittleEndian(_ value: UInt16) {
         var v = value.littleEndian
-        append(contentsOf: withUnsafeBytes(of: &v) { Array($0) })
+        Swift.withUnsafeBytes(of: &v) { append(contentsOf: $0) }
     }
 
     mutating func appendLittleEndian(_ value: UInt32) {
         var v = value.littleEndian
-        append(contentsOf: withUnsafeBytes(of: &v) { Array($0) })
+        Swift.withUnsafeBytes(of: &v) { append(contentsOf: $0) }
     }
 
     mutating func appendLittleEndian(_ value: Int32) {
         var v = value.littleEndian
-        append(contentsOf: withUnsafeBytes(of: &v) { Array($0) })
+        Swift.withUnsafeBytes(of: &v) { append(contentsOf: $0) }
     }
 }
